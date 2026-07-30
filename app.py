@@ -98,6 +98,10 @@ if 'active_mode' not in st.session_state:
     st.session_state.active_mode = "Text"
 if 'feedback_submitted' not in st.session_state:
     st.session_state.feedback_submitted = False
+if 'active_image' not in st.session_state:
+    st.session_state.active_image = None
+if 'active_image_name' not in st.session_state:
+    st.session_state.active_image_name = "uploaded_sample.jpg"
 
 # --- LOAD LOCAL ML MODELS (FALLBACK SAFE) ---
 try:
@@ -119,18 +123,35 @@ mode = st.radio("Select Diagnostic Mode:", ["📷 Image-Based Scan (Multimodal)"
 # MODE 1: IMAGE-BASED VISION SCANNER
 # =========================================================
 if mode == "📷 Image-Based Scan (Multimodal)":
-    uploaded_file = st.file_uploader("Upload Crop Photo (Leaf, Stem, Fruit, or Whole Plant):", type=["jpg", "jpeg", "png"])
+    image_source = st.radio("Choose Image Input Method:", ["📁 Upload Image File", "📸 Take Photo with Camera"])
     
-    # --- LANGUAGE SELECTION ---
+    uploaded_file = None
+    camera_file = None
+    
+    if image_source == "📁 Upload Image File":
+        uploaded_file = st.file_uploader("Upload Crop Photo (Leaf, Stem, Fruit, or Whole Plant):", type=["jpg", "jpeg", "png"])
+    else:
+        camera_file = st.camera_input("Take a photo of the plant/deformity:")
+
+    # Language selection dropdown
     report_language = st.selectbox(
         "🌐 Select Language for Output Report:",
         ["English", "Hindi (हिंदी)", "Kannada (ಕನ್ನಡ)", "Tamil (தமிழ்)", "Telugu (తెలుగు)", "Marathi (मराठी)", "Bengali (বাংলা)", "Spanish (Español)"]
     )
-    
-    if uploaded_file:
-        image = PIL.Image.open(uploaded_file)
-        # Fixed use_column_width warning by replacing it with use_container_width
-        st.image(image, caption="Uploaded Plant Sample", use_container_width=True)
+
+    # Capture and persist selected image into session state
+    active_file = uploaded_file or camera_file
+
+    if active_file is not None:
+        try:
+            st.session_state.active_image = PIL.Image.open(active_file)
+            st.session_state.active_image_name = getattr(active_file, 'name', 'camera_capture.jpg')
+        except Exception as img_err:
+            st.error(f"Error loading image: {img_err}")
+
+    # Display image & run diagnostic analysis from session state
+    if st.session_state.active_image is not None:
+        st.image(st.session_state.active_image, caption="Captured Plant Sample", use_container_width=True)
         
         if st.button("🔬 Scan for Deformities & Herbal Remedy", use_container_width=True):
             st.session_state.feedback_submitted = False
@@ -151,7 +172,7 @@ if mode == "📷 Image-Based Scan (Multimodal)":
                 """
                 
                 try:
-                    response = llm_model.generate_content([prompt, image])
+                    response = llm_model.generate_content([prompt, st.session_state.active_image])
                     st.session_state.report_text = response.text
                 except Exception as e:
                     st.error(f"Image analysis error: {e}")
@@ -209,8 +230,11 @@ if st.session_state.report_text:
                     if st.session_state.active_mode == "Image":
                         conn.execute(text('''
                             INSERT INTO plant_image_logs (image_name, generated_report, is_verified, verified_label)
-                            VALUES ('uploaded_sample.jpg', :report, TRUE, 'Confirmed Correct')
-                        '''), {"report": st.session_state.report_text})
+                            VALUES (:img_name, :report, TRUE, 'Confirmed Correct')
+                        '''), {
+                            "img_name": st.session_state.active_image_name,
+                            "report": st.session_state.report_text
+                        })
                     else:
                         conn.execute(text('''
                             INSERT INTO feedback_logs (plant, disease, generated_report)
@@ -234,8 +258,9 @@ if st.session_state.report_text:
                         if st.session_state.active_mode == "Image":
                             conn.execute(text('''
                                 INSERT INTO plant_image_logs (image_name, generated_report, is_verified, verified_label)
-                                VALUES ('uploaded_sample.jpg', :report, FALSE, :verified)
+                                VALUES (:img_name, :report, FALSE, :verified)
                             '''), {
+                                "img_name": st.session_state.active_image_name,
                                 "report": st.session_state.report_text,
                                 "verified": correction
                             })
