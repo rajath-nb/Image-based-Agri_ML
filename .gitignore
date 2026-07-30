@@ -1,0 +1,8 @@
+<<<<<<< HEAD
+api.env
+__pycache__/
+=======
+api.env
+__pycache__/
+>>>>>>> c70e762 (Updated app.py with session state and Supabase connection)
+*.db
